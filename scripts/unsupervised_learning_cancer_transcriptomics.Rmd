@@ -1,0 +1,295 @@
+---
+title: Actividad 1. Aplicación de técnicas de aprendizaje no supervisado sobre datos
+  biológicos
+author: "Tamara Noya Mosquera"
+date: "2025-11-24"
+output: html_document
+---
+
+## PREPARACIÓN DEL ENTORNO
+
+En esta sección cargamos todas las librerías necesarias para ejecutar y visualizar los cuatro algoritmos de reducción de dimensionalidad: PCA, t-SNE, ISOMAP y MDS. La elección de estas librerías se basa en su eficiencia, compatibilidad con grandes matrices de expresión génica y facilidad de visualización.
+
+
+```{r setup, message=FALSE}
+options(warn=-1)
+knitr::opts_chunk$set(warning=FALSE, message=FALSE) #Elimina mensajes de warning para que quede más limpio
+
+library(tidyverse)   # manejo de datos
+library(FactoMineR)  # PCA
+library(factoextra)  # visualización de PCA y clustering
+library(Rtsne)       # t-SNE
+library(umap)        # UMAP
+library(vegan)       # ISOMAP 
+library(ica)         # ICA
+
+```
+La librería `tidyverse` facilita la manipulación y limpieza de datos. `FactoMineR` y `factoextra` permiten calcular y visualizar PCA de manera eficiente, mientras que `Rtsne` implementa t-SNE, una técnica no lineal que preserva la estructura local de los datos. Para ISOMAP se utiliza `vegan` que permite trabajar con distancias geodésicas.
+
+
+## PREPROCESAMIENTO DE LOS DATOS
+
+Antes de aplicar cualquier técnica de reducción de dimensionalidad es fundamental limpiar y preparar los datos. Primero se detectan y tratan los valores faltantes (NA), reemplazándolos por la media de cada gen. Luego, se filtran los genes que presentan un número elevado de ceros, estableciendo un umbral del 50% de los pacientes. A continuación, se seleccionan los 10.000 genes más variables para centrarse en aquellos que aportan más información biológica. Finalmente, los datos se escalan de forma que cada gen tenga media 0 y desviación estándar 1, lo cual es un requisito previo para PCA, t-SNE y MDS.
+
+```{r}
+## Carga de los datos
+data <- read.csv("data.csv", header = TRUE, row.names = 1)
+labels <- read.csv("labels.csv", header = TRUE)
+
+##Tratamiento de valores NAs
+#Primero comprobamos si hay NAs
+sum(is.na(data))
+
+#Y los reemplazamos por la media de cada gen
+data[is.na(data)] <- apply(data, 2, function(x) mean(x, na.rm = TRUE))[col(data)[is.na(data)]]
+
+##Filtrado de datos con valor 0
+# Primero contamos cuántos ceros hay en cada gen (columna) y visualizamos un resumen de su distribución
+zero_counts <- colSums(data == 0, na.rm = TRUE)
+summary(zero_counts)
+
+# Definimos el umbral: 50% de los pacientes y elegimos genes con menos ceros que el umbral
+threshold <- 0.5 * nrow(data)
+genes_keep <- zero_counts < threshold
+
+# Filtramos la matriz de datos y vemos cuántos genes nos quedan
+data_filtered <- data[, genes_keep]
+ncol(data_filtered)
+
+##Selección de los 10.000 genes más variables
+# Calculamos la varianza de cada gen
+variances <- apply(data_filtered, 2, var)
+
+# Ordenamos de mayor a menor varianza y seleccionamos los 10.000 primeros
+top_genes <- order(variances, decreasing = TRUE)[1:10000]
+
+# Creamos la matriz final con los 10.000 genes más variables y comprobamos sus dimensiones
+data_subset <- data_filtered[, top_genes]
+dim(data_subset)
+
+##Escalado de los datos (media 0, desviación 1)
+# Escalar los datos, comprobamos sus dimensiones de nuevo y hacemos un resumen
+data_scaled <- scale(data_subset)
+dim(data_scaled)
+summary(data_scaled[,1:5])
+
+```
+
+En este bloque, sum(is.na(data)) permite comprobar la existencia de valores faltantes, mientras que apply(..., mean) reemplaza estos valores por la media de cada gen. La función colSums(data == 0) cuenta la cantidad de ceros por gen, y solo se conservan aquellos genes con menos del 50% de ceros. Con apply(..., var) se calcula la varianza y se seleccionan los genes más informativos. Finalmente, scale() normaliza los datos para que todas las variables tengan la misma importancia.
+
+
+## ALGORITMO 1: PRINCIPAL COMPONENT ANALYSIS (PCA)
+
+PCA es una técnica lineal que reduce la dimensionalidad de los datos preservando la mayor varianza posible. Es rápida y permite visualizar la estructura global del dataset, identificando patrones o agrupaciones. Es especialmente útil como primer análisis exploratorio.
+
+```{r}
+# Cálculo de los componentes principales 
+# Aplicamos la función de PCA
+pca.results <- prcomp(data_scaled, center = TRUE, scale. = FALSE)
+
+# Convertimos los resultados a dataframe
+pca.df <- data.frame(pca.results$x)
+
+#Calculamos la varianza
+# Varianza (cuadrado de la desviación típica)
+varianzas <- pca.results$sdev^2
+
+# Total de la varianza de los datos
+total.varianza <- sum(varianzas)
+
+# Varianza explicada por cada componente principal
+varianza.explicada <- varianzas / total.varianza
+
+# Varianza acumulada
+varianza.acumulada <- cumsum(varianza.explicada)
+
+# Número de componentes que explican el 90% de la varianza
+n.pc <- min(which(varianza.acumulada > 0.90))
+n.pc
+
+#Preparación de etiquetas y colores
+# Extraemos la columna de tipo de cáncer
+cancer_type <- labels$Class
+
+# Definimos los colores
+colores <- c('PRAD'='hotpink', 'LUAD'='turquoise3', 'BRCA'='lightgreen', 'KIRC'='orangered', 'COAD'='orchid4')
+
+#Gráfico PCA de los dos primeros componentes
+# Etiquetamos los ejes con el % de varianza
+x_label <- paste0('PC1 (', round(varianza.explicada[1] * 100, 2), '%)')
+y_label <- paste0('PC2 (', round(varianza.explicada[2] * 100, 2), '%)')
+
+# Representamos gráficamente
+ggplot(pca.df, aes(x = PC1, y = PC2, color = cancer_type)) +
+  geom_point(size = 3, alpha = 0.8) +
+  scale_color_manual(values = colores) +
+  labs(title = "PCA - Tipos de Cáncer", x = x_label, y = y_label, color = "Cáncer") +
+  theme_classic() +
+  theme(panel.grid.major = element_line(color = "gray90"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(hjust = 0.5))
+
+
+```
+
+En este código, prcomp() calcula los componentes principales. El argumento center=TRUE centra los datos, y scale.=FALSE indica que los datos ya están escalados. sdev^2 calcula la varianza de cada componente, mientras que ggplot() permite visualizar los dos primeros componentes coloreando los puntos según el tipo de cáncer.
+
+
+## ALGORITMO 2: t-DISTRIBUTES STOCHASTIC NEIGHBOR EMBEDDING (t-SNE)
+
+t-SNE es un método no lineal que reduce la dimensionalidad preservando la estructura local de los datos. Es muy útil para identificar subgrupos o patrones complejos que PCA podría no detectar.
+
+```{r}
+
+# Establecemos una semilla para reproducibilidad
+set.seed(1234)
+
+# Lectura de los datos
+# Usamos la matriz preprocesada
+tsne_input <- data_scaled
+
+# Ejecución de la función t-sne
+tsne <- Rtsne(
+  X = tsne_input,
+  dims = 2,
+  perplexity = 30,
+  verbose = FALSE,
+  max_iter = 1000
+)
+
+# Convertimos la salida a un dataframe
+tsne_result <- data.frame(tsne$Y)
+colnames(tsne_result) <- c("Dim1", "Dim2")
+
+
+# Gráfico t-SNE de los dos primeros componentes
+# Extraemos las etiquetas de cáncer
+cancer_type <- labels$Class
+
+# Definimos la  paleta de colores
+colores <- c('PRAD'='hotpink', 'LUAD'='turquoise3', 'BRCA'='lightgreen', 'KIRC'='orangered',        'COAD'='orchid4')
+
+# Graficamos el resultado
+ggplot(tsne_result, aes(x = Dim1, y = Dim2, color = cancer_type)) +
+  geom_point(size = 3, alpha = 0.8) +
+  scale_color_manual(values = colores) +
+  labs(title = "t-SNE - Tipos de Cáncer",
+       x = "Dim 1", y = "Dim 2", color = "Cáncer") +
+  theme_classic() +
+  theme(panel.grid.major = element_line(color = "gray90"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(hjust = 0.5))
+
+```
+
+Aquí dims=2 genera una proyección en 2D. El argumento perplexity=30 controla la atención a vecinos cercanos, verbose=TRUE permite ver el progreso del cálculo, y max_iter=1000 establece el número máximo de iteraciones para la optimización.
+
+
+#ALGORITMO 3: ISOMETRIC MAPPING (ISOMAP)
+
+ISOMAP es una técnica no lineal que conserva las distancias geodésicas entre puntos en un espacio de menor dimensión, lo que permite mantener la estructura global y local de datos complejos.
+
+```{r}
+#Datos
+# Usamos la matriz preprocesada y escalada
+isomap_input <- data_scaled
+
+# Elegimos el número de vecinos (k)
+# Igual que en el script del profesor: k = 15
+k_value <- 15
+
+# Ejecución de la función de isomap
+# Calculamos ISOMAP con 2 dimensiones 
+isomap.results <- isomap(dist(isomap_input), k = k_value)
+
+# Extraemos las coordenadas de la proyección 2D
+isomap.df <- as.data.frame(scores(isomap.results))
+
+# Renombramos columnas para claridad
+colnames(isomap.df) <- c("Dim1", "Dim2")
+
+# Gráfico ISOMAP de los dos primeros componentes
+# Extraemos las etiquetas de cáncer y definimos la paleta de colores
+cancer_type <- labels$Class
+colores <- c('PRAD'='hotpink', 'LUAD'='turquoise3', 'BRCA'='lightgreen', 'KIRC'='orangered', 'COAD'='orchid4')
+
+# Graficamos el resultado
+ggplot(isomap.df, aes(x = Dim1, y = Dim2, color = cancer_type)) +
+  geom_point(size = 3, alpha = 0.8) +
+  scale_color_manual(values = colores) +
+  labs(title = "ISOMAP - Tipos de Cáncer",
+       x = "Dim 1", y = "Dim 2", color = "Cáncer") +
+  theme_classic() +
+  theme(panel.grid.major = element_line(color = "gray90"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(hjust = 0.5))
+
+
+```
+
+Se exploran dimensiones de 1 a 10 (dims=1:10) para evaluar la varianza explicada. k=15 indica el número de vecinos cercanos usados para estimar distancias geodésicas, y plotResiduals=TRUE permite visualizar la varianza residual en función de la dimensión.
+
+
+## ALGORITMO 4: MULTIDIMENSIONAL SCALING (MDS) 
+
+MDS busca conservar las distancias originales entre muestras en un espacio de menor dimensión. Esto permite identificar relaciones globales y patrones de proximidad entre los datos.
+
+```{r}
+
+# Datos
+# Calculamos la matriz de distancias sobre los datos preprocesados
+mds_dist <- dist(data_scaled)
+
+# Aplicamos la función de MDS
+# Aplicamos MDS a 2 dimensiones
+mds_result <- cmdscale(mds_dist, k = 2, eig = TRUE)
+
+# Gráfico MDS para los dos componentes principales
+# Extraemos los puntos para graficar
+mds_df <- data.frame(mds_result$points)
+colnames(mds_df) <- c("Dim1", "Dim2")
+
+# Añadimos etiquetas de cáncer
+mds_df$Cancer_Type <- labels$Class
+
+# Gráfico de MDS
+ggplot(mds_df, aes(x = Dim1, y = Dim2, color = Cancer_Type)) +
+  geom_point(size = 3, alpha = 0.8) +
+  scale_color_manual(values = colores) +
+  labs(title = "MDS - Tipos de Cáncer", x = "Dim 1", y = "Dim 2", color = "Cáncer") +
+  theme_classic() +
+  theme(panel.grid.major = element_line(color = "gray90"),
+        panel.grid.minor = element_blank(),
+        plot.title = element_text(hjust = 0.5))
+
+```
+
+dist() calcula la matriz de distancias, y cmdscale() realiza la proyección en 2D (k=2). La visualización con ggplot() colorea las muestras según el tipo de cáncer, mostrando patrones de proximidad y separación entre grupos.
+
+
+## CONCLUSIONES Y RESPUESTAS A LAS PREGUNTAS
+
+**Ambiente y librerías de trabajo**  
+Para llevar a cabo esta actividad utilicé varias librerías que permiten tanto el preprocesamiento de los datos como la implementación y visualización de los métodos de reducción de dimensionalidad, explicadas en el primer apartado "Preparación del entorno". Sus argumentos están explicados en los apartados de sus respectivos algoritmos.
+
+**Procesamiento de los datos**  
+El conjunto de datos presentaba dos problemas principales: la presencia de valores faltantes (NA) y de ceros en exceso en algunas columnas (genes). Los NA los imputé reemplazándolos por la media de cada gen, y los genes que contenían más del 50% de ceros los eliminé para evitar que sesgaran la representación de los datos. Posteriormente, seleccioné los 10.000 genes más variables, ya que son más fáciles de manejar computacionalmente (mi ordenador no soportaba el peso de los datos completos) y los escalé para que todas las variables tuvieran media cero y desviación estándar uno, garantizando que las técnicas de reducción de dimensionalidad no estuvieran influenciadas por la magnitud de las expresiones génicas. (Esto ya se ha descrito en detalle en el apartado de preprocesamiento).
+
+**Métodos no supervisados**  
+Seleccioné cuatro técnicas de reducción de dimensionalidad: PCA, t-SNE, ISOMAP y MDS. La elección se basa en que permiten explorar la estructura subyacente de los datos sin necesidad de etiquetas, identificar agrupamientos naturales y comparar distintos enfoques lineales y no lineales.  
+
+PCA es un método lineal que transforma los datos originales en componentes ortogonales que explican la mayor parte de la varianza. Es útil para detectar patrones globales y tendencias generales, aunque puede no captar relaciones no lineales. En la representación gráfica se observa que los distintos tipos de cáncer se separan parcialmente, lo que indica que algunas diferencias biológicas entre muestras están reflejadas en la varianza principal.  
+
+t-SNE es una técnica no lineal que conserva relaciones locales, ideal para observar agrupamientos o clusters pequeños. Su ventaja es la capacidad de separar grupos cercanos en el espacio original; su limitación es que no conserva la estructura global y los resultados pueden variar con la elección de `perplexity` o `max_iter`. En los gráficos t-SNE se observa una separación más clara de las muestras según el tipo de cáncer, lo que coincide con posibles diferencias biológicas locales.  
+
+ISOMAP es un método no lineal que preserva distancias geodésicas y permite detectar estructuras curvas en los datos. Positivo: capta relaciones complejas que PCA no detecta. Negativo: requiere elegir un número de vecinos adecuado (`k`) y puede ser sensible a ruido. La proyección de ISOMAP muestra agrupamientos consistentes con los tipos de cáncer, aunque algunos grupos están más solapados, reflejando la complejidad biológica.  
+
+MDS busca representar las distancias entre puntos en un espacio reducido preservando la matriz de distancias original. Es útil para interpretar similitudes globales entre muestras, pero puede no captar relaciones locales complejas. En las gráficas MDS los grupos de cáncer presentan separación moderada, lo que indica que algunas diferencias globales están presentes, aunque las relaciones locales finas pueden no ser tan evidentes.  
+
+Interpretación biológica:
+
+Al representar las dos primeras dimensiones de cada método se observa que los algoritmos lineales (PCA y MDS) no separan bien los tipos de cáncer, mostrando un solapamiento importante entre BRCA, COAD, LUAD y en algunos casos KIRC. Esto tiene sentido biológico porque los perfiles de expresión génica comparten rutas y procesos comunes entre distintos tumores, por lo que una proyección lineal de la variabilidad no es suficiente para distinguir claramente los grupos.
+
+Por el contrario, los métodos no lineales (t-SNE e ISOMAP) generan una separación mucho más marcada entre los tipos de cáncer. t-SNE produce clústeres muy compactos y bien definidos, aunque suele exagerar la distancia entre grupos, por lo que debe interpretarse con cautela. ISOMAP también separa las clases, aunque con una distribución más dispersa, reflejando diferencias globales en la estructura de los datos.
+
+En conjunto, los resultados muestran que sí existe señal biológica diferenciadora entre los tipos de cáncer, pero solo los métodos no lineales logran captarla de forma clara. Los métodos lineales, en cambio, evidencian que parte de la variabilidad es compartida entre tumores, lo cual también es coherente con su biología.

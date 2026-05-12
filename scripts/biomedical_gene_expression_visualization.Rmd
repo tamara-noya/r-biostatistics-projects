@@ -1,0 +1,256 @@
+---
+title: "Actividad 1. Representación gráfica de datos e interpretación de resultados"
+author: "Tamara Noya Mosquera"
+date: "2025-11-20"
+output: html_document
+---
+
+## PREPARACIÓN DEL ENTORNO
+
+```{r carga-librerias, message=FALSE, warning=FALSE}
+
+# Opciones globales
+options(warn=-1)
+knitr::opts_chunk$set(warning=FALSE, message=FALSE, message = FALSE, fig.width = 8, fig.height = 5)
+
+# Cargamos las lilbrerías necesarias
+library(dplyr)
+library(ggplot2)
+library(readr)
+library(skimr)
+library(tidyr)
+library(patchwork)
+library(pheatmap)
+library(RColorBrewer)
+
+```
+
+
+## CARGA DE ARCHIVOS Y PREPROCESAMIENTO GENERAL DE LOS DATOS
+
+```{r}
+
+# Leemos los datos
+datos <- read_csv("MUBioinfo_dataset_genes_oct2025.csv")
+
+# Revisamos los datos
+head(datos)   #para ver las primeras filas
+dim(datos)    #para ver número de filas y columnas
+
+# Hacemos un resumen rápido 
+skimr::skim(datos)
+
+# Convertimos columnas con datos tipo caracter a tipo factor
+char_cols <- names(datos)[sapply(datos, is.character)]
+char_cols
+datos <- datos %>% mutate(across(all_of(char_cols), as.factor))
+
+# Creamos vectores con las variables necesarias para resolver las preguntas
+# Genes, pregunta 1
+genes <- c("AQ_esr1","AQ_her2","AQ_brca1","AQ_brca2","AQ_mki67",
+           "AQ_gata3","AQ_foxa1","AQ_ccnd1","AQ_cdh1","AQ_tp53")
+
+# Variables bioquímicas, pregunta 2
+bioquimicos <- c("glucosa","leucocitos","linfocitos","neutrofilos","chol","hdl",
+                 "hierro","iga","ige","igg","ign","ldl","pcr","transferrina","trigliceridos","cpk")
+
+# Columnas que empiezan por 'aq_' para el heatmap, pregunta 3
+AQ_cols <- names(datos)[startsWith(names(datos), "AQ_")]
+
+# Comprobamos estadísticos básicos para genes y bioquímicos seleccionados
+resumen_genes <- datos %>% select(all_of(genes)) %>% summary()
+resumen_bioq  <- datos %>% select(all_of(bioquimicos)) %>% summary()
+cat("Resumen rápido - genes:\n"); print(resumen_genes)
+cat("Resumen rápido - bioquímicos:\n"); print(resumen_bioq)
+
+```
+
+
+## PREGUNTA 1. Boxplots expresión génica
+
+Para esta primera pregunta, vamos a explorar la expresión de los genes seleccionados según el tipo de tratamiento. Para ello, utilizamos diagramas de cajas (boxplots), que permiten comparar rápidamente la mediana, dispersión y presencia de valores extremos (outliers) entre dos grupos: tratA y tratB. 
+Creamos un gráfico individual para cada gen y luego los combinamos en un solo panel usando la librería `patchwork`, lo que facilita la visualización conjunta de todos los genes. 
+Los argumentos principales que usamos son:
+- `aes(x = tratamiento, y = nombre_gen, fill = tratamiento)`: define la variable categórica del eje X, la variable continua del eje Y y el color de relleno.
+- `geom_boxplot()`: dibuja el diagrama de cajas.
+- `theme_minimal()` y `labs()`: mejoran la apariencia y añaden títulos y etiquetas.
+
+
+```{r}
+
+# Creamos un dataframe solo con los genes de interés y tratamiento
+genes_trat <- datos %>% select(tratamiento, all_of(genes))
+
+# Hacemos un diagrama de cajas individual para cada gen
+g1 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_esr1, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_ESR1", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g2 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_her2, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_HER2", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g3 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_brca1, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_BRCA1", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g4 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_brca2, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_BRCA2", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g5 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_mki67, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_MKI67", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g6 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_gata3, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_GATA3", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g7 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_foxa1, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_FOXA1", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g8 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_ccnd1, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_CCND1", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g9 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_cdh1, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_CDH1", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+g10 <- ggplot(genes_trat, aes(x = tratamiento, y = AQ_tp53, fill = tratamiento)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "AQ_TP53", x = "Tratamiento", y = "Expresión (AQ)") +
+  theme_minimal() +
+  scale_fill_manual(values = c("farmaco" = "steelblue", "placebo" = "hotpink"))
+
+# Unimos los 10 boxplots individuales con pachtwork para verlos juntos
+# Hacemos una lista con todos los gráficos
+plot_list <- list(g1, g2, g3, g4, g5, g6, g7, g8, g9, g10)
+
+# Usamos wrap_plots para organizar automáticamente en 3 columnas
+combined_plot <- wrap_plots(plot_list, ncol = 3)
+
+# Imprimimos el gráfico
+print(combined_plot)
+
+```
+
+# Interpretación de la distribución de la expresión de los genes por tipo de tratamiento
+
+Los boxplots permiten comparar la distribución de los niveles de expresión (valores AQ) de los 10 genes seleccionados entre los dos grupos de estudio: el grupo tratado con "farmaco" (azul) y el grupo "placebo" (rosa). En estos diagramas, la línea central de la caja representa la mediana, los límites de la caja indican el rango intercuartílico (donde se concentra el 50% central de los datos) y los "bigotes" muestran la dispersión del resto de la muestra, con puntos individuales señalando posibles valores atípicos (outliers).
+
+Al observar el conjunto de gráficos, la impresión general es que, para la gran mayoría de los genes analizados (específicamente AQ_ESR1, AQ_HER2, AQ_BRCA1, AQ_BRCA2, AQ_GATA3, AQ_FOXA1, AQ_CCND1, AQ_CDH1 y AQ_TP53), no parecen existir diferencias visuales sustanciales entre los grupos de tratamiento. Las medianas de expresión se sitúan en niveles muy similares entre el grupo fármaco y el placebo, y la dispersión de los datos (la altura de las cajas y la longitud de los bigotes) es comparable en ambas condiciones. Esto sugiere que el fármaco no altera drásticamente el nivel basal de expresión de estos genes específicos en comparación con el placebo.
+
+Sin embargo, cabe destacar una posible excepción en el gen AQ_MKI67. Visualmente, se aprecia que el grupo "placebo" tiende a tener una mediana de expresión ligeramente superior y, lo que es más notable, una dispersión mucho mayor (una caja más alta y bigotes más largos hacia valores altos) en comparación con el grupo "farmaco", que muestra una distribución más compacta en torno a valores más bajos. Dado que MKI67 es un marcador clásico de proliferación celular, esto podría indicar indicios de que el fármaco podría estar reduciendo la proliferación o disminuyendo la variabilidad en la expresión de este marcador, aunque sería necesario un test estadístico para confirmar si esta diferencia visual es significativa.
+
+
+
+## PREGUNTA 2. Histogramas y distribución parámetros bioquímicos
+
+En este análisis, analizamos la distribución de las variables bioquímicas de toda la población utilizando histogramas con aproximadamente 30 bins. 
+Para facilitar la interpretación de la forma de la distribución, superponemos la curva de densidad con `geom_density()`. 
+Esto permite observar si los datos se aproximan a una distribución normal o si presentan sesgos.
+Los argumentos clave son:
+- `bins = 30`: define el número de barras del histograma.
+- `geom_density(aes(y = after_stat(count)))`: superpone la densidad ajustada a la escala del histograma.
+- `fill` y `alpha`: controlan color y transparencia.
+
+
+```{r}
+
+# Seleccionamos las variables bioquímicas del dataframe
+bio_trat <- datos %>% select(all_of(bioquimicos))
+
+# Creamos una lista para guardar los gráficos
+hist_list <- lapply(bioquimicos, function(var){
+  ggplot(datos, aes(x = .data[[var]])) +
+    geom_histogram(bins = 30, fill = "steelblue", alpha = 0.7) +
+    geom_density(aes(y = after_stat(count)), color = "hotpink", size = 1) +  # superponemos densidad
+    labs(title = paste("Histograma de", var), x = var, y = "Frecuencia") +
+    theme_minimal()
+})
+
+# Unimos los gráficos en varias filas usando wrap_plots de patchwork
+combined_hist <- wrap_plots(hist_list, ncol = 4)
+combined_hist
+
+```
+
+# Interpretación de la distribución de los datos:
+
+Los histogramas con curvas de densidad superpuestas  ofrecen una visión global de cómo se distribuyen los 16 parámetros bioquímicos en toda la población estudiada. Se observa una  heterogeneidad en el comportamiento de estas variables. Un patrón muy frecuente, visible en variables como glucosa, trigliceridos, pcr, ige, y varias enzimas y células sanguíneas (leucocitos, neutrofilos, cpk), es una alta concentración de individuos en los valores más bajos de la escala, seguida de una larga "cola" que se extiende hacia la derecha. Esto indica que, aunque la mayoría de la población mantiene niveles basales o bajos de estos marcadores, existe un subgrupo de pacientes con valores considerablemente elevados, lo que a menudo se asocia con estados patológicos o inflamatorios. Por el contrario, variables como el colesterol total (chol) y el ldl muestran una distribución más centrada, donde la mayoría de los individuos se agrupan en torno a un valor medio central.
+
+# ¿Crees que sigue una distribución normal o simétrica en la que se visualiza una distribución parecida a una campana de Gauss?:
+Basándonos en la inspección visual de la forma de los histogramas y las curvas de densidad, podemos concluir que la mayoría de las variables bioquímicas analizadas NO siguen una distribución normal (campana de Gauss) o simétrica. Una distribución normal se caracteriza por ser simétrica respecto a la media, con las colas cayendo de igual forma a ambos lados.
+
+Las únicas variables que visualmente se aproximan razonablemente a una simetría similar a la normal son el colesterol total (chol), el colesterol LDL (ldl) y, en menor medida, el hierro (hierro) y la transferrina (transferrina), ya que sus curvas de densidad están relativamente centradas y sus colas son comparables.
+
+Sin embargo, la gran mayoría de los parámetros (glucosa, leucocitos, linfocitos, neutrofilos, hdl, iga, ige, igg, ign, pcr, trigliceridos, cpk) presentan una marcada asimetría positiva (sesgo a la derecha). Sus picos de frecuencia están desplazados hacia la izquierda (valores bajos) y presentan colas largas hacia la derecha, indicando que los valores altos son menos frecuentes pero extremos. Por lo tanto, no se puede asumir normalidad para el análisis estadístico de estas variables sin una transformación previa de los datos.
+
+
+## PREGUNTA 3. Heatmap de expresión génica
+
+Para detectar patrones de expresión génica entre los pacientes, construimos un heatmap con todas las variables AQ del dataset. 
+El heatmap permite observar visualmente similitudes o diferencias en la expresión génica entre pacientes y entre genes.
+Pasos y argumentos principales:
+- `scale = "row"`: centramos y escalamos por gen para que todas las variables sean comparables.
+- `clustering_method = "ward.D2"`: aplica clustering jerárquico para agrupar genes y pacientes con patrones similares.
+- `show_rownames = FALSE` y `color = colorRampPalette(...)`: mejoran la visualización.
+- `cutree_rows` y `cutree_cols`: opcionalmente divide los dendrogramas en clusters.
+- `set.seed(1995)`: asegura reproducibilidad del clustering.
+
+```{r}
+
+# Fijamos semilla para reproducibilidad
+set.seed(1995)
+
+# Creamos una matriz con todas las columnas de expresión génica AQ
+matriz_aq <- as.matrix(datos %>% select(all_of(AQ_cols)))
+
+# Creamos nombres de pacientes
+rownames(matriz_aq) <- paste0("ID_", datos$id)
+
+colores <- colorRampPalette(c("blue", "white", "red"))(100)
+
+# Generamos el heatmap con pheatmap
+pheatmap(
+  matriz_aq,
+  color = colores,
+  scale = "row",                  
+  clustering_method = "ward.D2",  
+  show_rownames = FALSE,          
+  cutree_rows =3,
+  cutree_cols = 3,
+  main = "Heatmap de expresión génica"
+)
+
+```
+
+# Interpretación Heatmap
+
+El heatmap generado, que utiliza un escalado por filas (genes) y un agrupamiento jerárquico (clustering), permite identificar visualmente patrones complejos en los datos crudos de todas las variables de expresión génica (AQ). Los colores rojos indican valores de expresión relativamente altos (por encima de la media del gen), los azules valores bajos, y los blancos valores intermedios.
+
+# ¿Hay algún tipo de patrón de pacientes con expresión similar o diferenciada?:
+Sí, se observan patrones diferenciados entre los pacientes. El dendrograma superior (columnas) agrupa a los pacientes según la similitud de sus perfiles globales de expresión. El corte en 3 clusters (cutree_cols = 3) revela tres grandes grupos de pacientes con comportamientos transcriptómicos distintos. Por ejemplo, el cluster de pacientes situado más a la derecha del heatmap se caracteriza por presentar bloques claros de sobreexpresión (colores rojos intensos) en grupos específicos de genes, mientras que el cluster de pacientes situado más a la izquierda muestra, en general, niveles de expresión más bajos o intermedios (azules/blancos) para esos mismos genes. Esto sugiere la existencia de subtipos biológicos de pacientes definidos por sus firmas de expresión génica.
+
+# ¿Hay grupos de genes con patrones de expresión similares o diferenciadas?: 
+Sí, el dendrograma lateral izquierdo agrupa los genes que tienden a co-expresarse (subir o bajar juntos) a través de los diferentes pacientes. Se distinguen claramente bloques de genes con comportamientos similares. Destaca especialmente un gran bloque de genes en la parte central del eje vertical. Este grupo de genes muestra una fuerte sobreexpresión coordinada (rojo intenso) casi exclusivamente en el grupo de pacientes de la derecha, mientras que permanecen con baja expresión (azul) en el grupo de pacientes de la izquierda. Esto indica que estos genes están probablemente co-regulados funcionalmente y podrían formar parte de una misma vía biológica que está activada específicamente en ese subgrupo de pacientes. Otros clusters de genes en la parte superior e inferior muestran patrones de asociación diferentes, confirmando que distintos módulos génicos definen la estratificación de los pacientes.

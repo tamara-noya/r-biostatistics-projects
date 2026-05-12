@@ -1,0 +1,203 @@
+---
+title: "Resolución Actividad 2 máster Bioinformática UNIR (2025)"
+author: "Tamara Noya Mosquera"
+date: "2025-12-22"
+output: html_document
+---
+
+
+```{r setup, include=FALSE, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+
+# Introducción
+
+En esta actividad se realiza un análisis descriptivo de un dataset de expresión génica en pacientes oncológicos. El objetivo principal es evaluar la distribución de la expresión de los genes, comprobar si se cumplen los supuestos de normalidad y describir sus valores según diferentes variables clínicas, como el tratamiento, la extensión tumoral y la edad. Para ello, se emplean técnicas de estadística descriptiva y pruebas de contraste adecuadas al tipo de distribución de los datos.
+
+
+## Preparación del entorno
+
+En primer lugar, se limpiamos el entorno de trabajo y cargamos las librerías necesarias para el análisis. Se emplea el paquete `tidyverse` para la manipulación de datos, `gtsummary` para la generación de tablas descriptivas, y los paquetes `car` y `nortest` para la realización de pruebas de normalidad alternativas al test de Shapiro-Wilk.
+
+```{r}
+
+rm(list = ls())
+
+library(tidyverse)     # para manipulación de datos y gráficos
+library(gtsummary)     # para generación de tablas descriptivas
+library(car)           # test de normalidad 
+library(nortest)       # test de normalidad 
+
+```
+
+
+## Importación del dataset
+
+A continuación, se importa el dataset proporcionado para la actividad, que contiene información clínica y de expresión génica de 65 pacientes. Se estudia la estructura de los datos para identificar el número de observaciones, las variables disponibles y el tipo de cada una de ellas.
+
+```{r}
+
+datos <- read.csv("MUBioinfo_dataset_genes_oct2025.csv")
+
+dim(datos)
+head(datos)
+str(datos)
+
+```
+
+
+## Definición de las variables génicas
+
+Dado que el análisis se centra en la expresión génica, se seleccionan únicamente aquellas variables correspondientes a genes, identificadas por el prefijo “AQ_”. Esta selección permite aplicar de forma sistemática los análisis estadísticos a todas las variables génicas.
+
+```{r}
+
+# Seleccionar columnas de genes (empiezan por "AQ_")
+genes <- datos %>% 
+  select(starts_with("AQ_"))
+
+
+ncol(genes)      # Comprobar cuántos genes hay
+colnames(genes)  # Ver nombres
+
+```
+
+
+
+# Test de normalidad (TABLA MODELO 1)
+
+Antes de realizar los análisis descriptivos y comparativos, se evalúa la normalidad de la distribución de la expresión de cada gen. Dado que el tamaño muestral es superior a 50 pacientes, se utiliza el test de Anderson–Darling, más adecuado que el test de Shapiro–Wilk en muestras de mayor tamaño. Los resultados se recogen en una tabla que incluye el valor p y una interpretación de la normalidad de cada gen.
+
+```{r}
+
+# Se usa el test de normalidad Anderson-Darling para cada gen porque el tamaño muestral es >50
+normalidad_genes <- lapply(colnames(genes), function(g) {
+  
+  test <- ad.test(genes[[g]])
+  
+  data.frame(
+    Variable = g,
+    Test = "Anderson-Darling",
+    p_value = test$p.value,
+    Interpretacion = ifelse(test$p.value > 0.05,
+                            "Distribución normal",
+                            "Distribución no normal")
+  )
+})
+
+tabla_normalidad <- do.call(rbind, normalidad_genes)   # para unir los resultados en una tabla
+tabla_normalidad                                       # ver tabla
+
+
+```
+
+## Interpretación tabla modelo 1
+
+La Tabla modelo 1 muestra los resultados del test de Anderson–Darling aplicado a la expresión de 30 genes en 65 pacientes. Todos los genes presentan valores p extremadamente bajos (entre 10⁻¹¹ y 10⁻⁸), por debajo del umbral de significación de 0,05, lo que indica que ninguno de los genes sigue una distribución normal. Al no cumplirse el supuesto de normalidad, las comparaciones entre grupos no pueden realizarse con tests paramétricos como ANOVA o t-test, y se deben emplear pruebas no paramétricas, que no requieren distribución normal, como Kruskal–Wallis o Wilcoxon. Además, esta comprobación asegura que las medidas de tendencia central y dispersión que se calculen (mediana y rango intercuartílico) reflejarán de manera adecuada la distribución de los datos. Por lo tanto, los resultados del test confirman la necesidad de aplicar un enfoque robusto y no paramétrico en los análisis descriptivos de los genes.
+
+
+
+## Preparación de las variables categóricas
+
+Para asegurar un correcto funcionamiento de las funciones de análisis y de generación de tablas, las variables categóricas de interés (tratamiento, extensión tumoral y sexo) se convierten en factores. Además, se establece el orden de los niveles cuando es necesario para facilitar la interpretación de los resultados.
+
+```{r}
+
+# Convertir variables categóricas a factor
+datos <- datos %>%
+  mutate(
+    tratamiento = factor(tratamiento, levels = c("placebo", "farmaco")),
+    extension = factor(extension),
+    sexo = factor(sexo)
+  )
+
+str(datos[, c("tratamiento", "extension", "sexo")])
+
+
+```
+
+
+
+# Tabla descriptiva de genes según tratamiento y extensión tumoral (TABLA MODELO 2)
+
+Se calculan las estadísticas descriptivas de la expresión génica estratificando por tratamiento y extensión tumoral. Dado que ninguno de los genes presenta una distribución normal, los resultados se expresan como mediana y rango intercuartílico (P25–P75). Para evaluar las diferencias entre los distintos niveles de extensión tumoral dentro de cada tratamiento, se emplea la prueba no paramétrica de Kruskal–Wallis.
+
+```{r}
+
+tabla_genes_trat_ext <- datos %>%
+  select(tratamiento, extension, starts_with("AQ_")) %>%
+  tbl_strata(
+    strata = tratamiento,                  # crea dos bloques según el tratamiento (placebo, fármaco)
+    .tbl_fun = ~ .x %>%
+      tbl_summary(
+        by = extension,                    # separa las columnas según la extensión (localizado, metastásico)
+        statistic = all_continuous() ~ "{median} ({p25}–{p75})",    # muestra los datos estadísticos mediana y RIQ
+        digits = all_continuous() ~ 1
+      ) %>%
+      add_p(                                         # hace el test de Kruskal-Wallis (correcto para >2 grupos)
+        test = all_continuous() ~ "kruskal.test",
+        pvalue_fun = function(x) style_pvalue(x, digits = 3)
+      )
+  )
+
+tabla_genes_trat_ext
+
+```
+
+## Interpretación Tabla modelo 2
+
+La Tabla modelo 2 presenta la expresión génica en función de tratamiento (placebo o fármaco) y extensión tumoral (localizado o metastásico), usando mediana y rango intercuartílico, dado que los genes no siguieron distribución normal. Se observa que la mayoría de los genes muestran diferencias significativas entre los tipos de extensión dentro de cada tratamiento (p < 0,001), siendo los valores más altos en pacientes metastásicos. Esto indica que la expresión génica está fuertemente asociada con la extensión tumoral y refleja cambios biológicos relevantes relacionados con el estado avanzado del tumor. Algunos genes presentan p > 0,05, sugiriendo que no todos los genes varían de manera consistente entre los grupos. Estas comparaciones se realizaron mediante Kruskal–Wallis, adecuado para más de dos niveles y variables no normales. En conjunto, esta tabla evidencia que la expresión génica está modulada principalmente por la extensión tumoral, mientras que el efecto del tratamiento parece más heterogéneo entre los genes evaluados.
+
+
+
+# Tabla descriptiva de genes según edad (TABLA MODELO 3)
+
+La variable edad se categoriza en dos grupos utilizando como punto de corte la mediana (percentil 50), diferenciando entre pacientes con edad inferior y superior o igual a dicho valor. Posteriormente, se describen los valores de expresión génica en cada grupo de edad mediante mediana y rango intercuartílico. Las comparaciones entre ambos grupos se realizan utilizando la prueba no paramétrica de Wilcoxon, adecuada para la comparación de dos grupos independientes cuando no se cumple el supuesto de normalidad.
+
+```{r}
+
+# Primero calculamos la mediana de la edad (percentil 50)
+mediana_edad <- quantile(datos$edad, probs = 0.5, na.rm = TRUE)
+
+mediana_edad
+
+# Creamos la variable categórica edad, basándonos en el punto de corte de la mediana
+datos <- datos %>%
+  mutate(
+    edad_cat = ifelse(edad < mediana_edad,
+                      "< P50",
+                      "≥ P50")
+  )
+
+# Convertimos a factor y defininos el orden
+datos$edad_cat <- factor(datos$edad_cat,
+                          levels = c("< P50", "≥ P50"))
+
+# Comprobamos la distribución
+table(datos$edad_cat)
+
+# Por último, creamos la tabla
+tabla_genes_edad <- datos %>%
+  select(edad_cat, starts_with("AQ_")) %>%       # solo nos interesa la variable edad y los genes
+  tbl_summary(
+    by = edad_cat,                               # para crear dos columnas en base a la edad (Edad<P50 y Edad>P50)
+    statistic = all_continuous() ~ "{median} ({p25}–{p75})",    # muestra los datos estadísticos mediana y RIQ
+    digits = all_continuous() ~ 1,
+    missing = "no"
+  ) %>%
+  add_p(
+    test = all_continuous() ~ "wilcox.test",  # Se usa test Wilcoxon para comparación 2 grupos y variables no normales
+    pvalue_fun = function(x) style_pvalue(x, digits = 3)
+  )
+
+tabla_genes_edad
+
+```
+
+## Interpretación Tabla modelo 3
+
+La Tabla modelo 3 analiza la expresión génica según edad categorizada por la mediana (< P50 y ≥ P50). La mayoría de los genes no presentan diferencias significativas entre los grupos de edad (p > 0,05), indicando que la edad no es un factor principal que afecte la expresión génica en esta población Solo algunos genes muestran diferencias cercanas a significación, como AQ_pten (p = 0,019) y AQ_casp3 (p = 0,001), lo que sugiere posibles variaciones relacionadas con mecanismos biológicos específicos asociados a la edad, pero en general el patrón de expresión es bastante uniforme entre los grupos. El análisis se realizó mediante Wilcoxon para muestras independientes, apropiado para variables no normales y comparación entre dos grupos. En resumen, la edad tiene un impacto limitado sobre la expresión génica global en esta muestra, lo que indica que las diferencias observadas en la Tabla modelo 2 no se deben a efectos de edad, sino más bien a la extensión tumoral o al tratamiento.
+
+
+
